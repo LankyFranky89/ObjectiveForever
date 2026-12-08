@@ -303,6 +303,7 @@ local pinnedOwn -- quest id I pinned from the tracker
 local Place -- defined further down
 local Untrack -- defined further down
 local STGet, STSet, Arrow3D, FriendArrow -- defined further down
+local PersonIcon -- defined further down
 local QuestTimeEnd -- defined further down
 local ProgressColor, CHECK -- defined further down
 local scrollOff, viewH = 0, 600 -- pixels scrolled down, visible list height
@@ -323,30 +324,93 @@ f:SetScript("OnMouseWheel", function(_, delta)
   barHold = 1.5; f.bar:SetAlpha(1)
   QuestMatesTracker_Refresh()
 end)
--- slim scroll bar on the right: shows while scrolling / hovering, fades out after
+-- scroll bar in the chat window's style (up arrow, track, gold thumb, down arrow, jump-to-end);
+-- the art is copied from the chat frame's own scroll bar when the client has one
 local bar = CreateFrame("Frame", nil, f)
-bar:SetWidth(4); bar:SetFrameLevel(f:GetFrameLevel() + 5); bar:SetAlpha(0); bar:Hide()
-bar.track = bar:CreateTexture(nil, "BACKGROUND"); bar.track:SetAllPoints()
-bar.track:SetColorTexture(0, 0, 0, 0.35)
-local thumb = CreateFrame("Button", nil, bar)
-thumb:SetWidth(12); thumb:SetPoint("LEFT", bar, "LEFT", -4, 0)
-thumb.tex = thumb:CreateTexture(nil, "ARTWORK")
-thumb.tex:SetPoint("TOP"); thumb.tex:SetPoint("BOTTOM"); thumb.tex:SetWidth(4)
-thumb.tex:SetColorTexture(1, 0.82, 0, 0.75)
-thumb:SetScript("OnEnter", function() thumb.tex:SetColorTexture(1, 0.9, 0.3, 1) end)
-thumb:SetScript("OnLeave", function() if not thumb.drag then thumb.tex:SetColorTexture(1, 0.82, 0, 0.75) end end)
+bar:SetWidth(14); bar:SetFrameLevel(f:GetFrameLevel() + 5); bar:SetAlpha(0); bar:Hide()
+local function HasA(a) return a and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(a) and true or false end
+local function AtlasOf(r) return r and r.GetAtlas and r:GetAtlas() or nil end
+local function FirstAtlas(fr)
+  if not fr or not fr.GetRegions then return end
+  for _, r in ipairs({ fr:GetRegions() }) do local a = AtlasOf(r); if a then return a end end
+end
+local chatSB = ChatFrame1 and (ChatFrame1.ScrollBar or ChatFrame1.scrollBar)
+local chatTrack = chatSB and chatSB.Track
+local chatThumb = chatTrack and chatTrack.Thumb
+local function Pick(...) for i = 1, select("#", ...) do local a = select(i, ...); if HasA(a) then return a end end end
+local ART = {
+  up = Pick(chatSB and chatSB.Back and (AtlasOf(chatSB.Back.Texture) or FirstAtlas(chatSB.Back)), "minimal-scrollbar-small-arrow-top", "minimal-scrollbar-arrow-top"),
+  down = Pick(chatSB and chatSB.Forward and (AtlasOf(chatSB.Forward.Texture) or FirstAtlas(chatSB.Forward)), "minimal-scrollbar-small-arrow-bottom", "minimal-scrollbar-arrow-bottom"),
+  trackTop = Pick(chatTrack and AtlasOf(chatTrack.Begin), "minimal-scrollbar-small-track-top", "minimal-scrollbar-track-top"),
+  trackMid = Pick(chatTrack and AtlasOf(chatTrack.Middle), "!minimal-scrollbar-small-track-middle", "!minimal-scrollbar-track-middle", "minimal-scrollbar-small-track-middle"),
+  trackBot = Pick(chatTrack and AtlasOf(chatTrack.End), "minimal-scrollbar-small-track-bottom", "minimal-scrollbar-track-bottom"),
+  thumbTop = Pick(chatThumb and AtlasOf(chatThumb.Begin), "minimal-scrollbar-small-thumb-top", "minimal-scrollbar-thumb-top"),
+  thumbMid = Pick(chatThumb and AtlasOf(chatThumb.Middle), "minimal-scrollbar-small-thumb-middle", "minimal-scrollbar-thumb-middle"),
+  thumbBot = Pick(chatThumb and AtlasOf(chatThumb.End), "minimal-scrollbar-small-thumb-bottom", "minimal-scrollbar-thumb-bottom"),
+  toEnd = Pick(ChatFrame1 and ChatFrame1.ScrollToBottomButton and (AtlasOf(ChatFrame1.ScrollToBottomButton:GetNormalTexture()) or FirstAtlas(ChatFrame1.ScrollToBottomButton)),
+    "chatframe-button-icon-scrolltobottom", "chat-scrolltobottom"),
+}
+local function Piece(parent, layer, atlas, r, g, b, a)
+  local t = parent:CreateTexture(nil, layer)
+  if atlas then t:SetAtlas(atlas) else t:SetColorTexture(r, g, b, a) end
+  return t
+end
+local function ArrowButton(atlas, fallback)
+  local btn = CreateFrame("Button", nil, bar)
+  btn:SetSize(14, 10)
+  local t = btn:CreateTexture(nil, "ARTWORK"); t:SetAllPoints()
+  if atlas then t:SetAtlas(atlas) else t:SetTexture(fallback) end
+  btn.tex = t
+  btn:SetScript("OnEnter", function() t:SetVertexColor(1, 1, 0.6) end)
+  btn:SetScript("OnLeave", function() t:SetVertexColor(1, 1, 1) end)
+  btn:SetScript("OnMouseDown", function() t:SetVertexColor(0.7, 0.7, 0.7) end)
+  btn:SetScript("OnMouseUp", function() t:SetVertexColor(1, 1, 0.6) end)
+  return btn
+end
+local function ScrollBy(d)
+  if not f.maxOff or f.maxOff <= 0 then return end
+  scrollOff = math.max(0, math.min(f.maxOff, scrollOff + d))
+  barHold = 1.5; bar:SetAlpha(1)
+  QuestMatesTracker_Refresh()
+end
+local upBtn = ArrowButton(ART.up, "Interface\\Buttons\\UI-ScrollBar-ScrollUpButton-Up")
+upBtn:SetPoint("TOP", bar, "TOP", 0, 0)
+upBtn:SetScript("OnClick", function() ScrollBy(-40) end)
+local endBtn = ArrowButton(ART.toEnd, "Interface\\ChatFrame\\UI-ChatIcon-ScrollEnd-Up")
+endBtn:SetSize(16, 14); endBtn:SetPoint("BOTTOM", bar, "BOTTOM", 0, 0)
+endBtn:SetScript("OnClick", function() ScrollBy(1e6) end)
+local downBtn = ArrowButton(ART.down, "Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up")
+downBtn:SetPoint("BOTTOM", endBtn, "TOP", 0, 2)
+downBtn:SetScript("OnClick", function() ScrollBy(40) end)
+
+local track = CreateFrame("Frame", nil, bar)
+track:SetWidth(8)
+track:SetPoint("TOP", upBtn, "BOTTOM", 0, -3); track:SetPoint("BOTTOM", downBtn, "TOP", 0, 3)
+local tt = Piece(track, "BACKGROUND", ART.trackTop, 0, 0, 0, 0.45); tt:SetPoint("TOPLEFT"); tt:SetPoint("TOPRIGHT"); tt:SetHeight(4)
+local tb = Piece(track, "BACKGROUND", ART.trackBot, 0, 0, 0, 0.45); tb:SetPoint("BOTTOMLEFT"); tb:SetPoint("BOTTOMRIGHT"); tb:SetHeight(4)
+local tm = Piece(track, "BACKGROUND", ART.trackMid, 0, 0, 0, 0.45); tm:SetPoint("TOPLEFT", tt, "BOTTOMLEFT"); tm:SetPoint("BOTTOMRIGHT", tb, "TOPRIGHT")
+bar.track = track
+
+local thumb = CreateFrame("Button", nil, track)
+thumb:SetWidth(8); thumb:SetPoint("LEFT", track, "LEFT", 0, 0)
+local hT = Piece(thumb, "ARTWORK", ART.thumbTop, 0.85, 0.55, 0.25, 0.95); hT:SetPoint("TOPLEFT"); hT:SetPoint("TOPRIGHT"); hT:SetHeight(4)
+local hB = Piece(thumb, "ARTWORK", ART.thumbBot, 0.85, 0.55, 0.25, 0.95); hB:SetPoint("BOTTOMLEFT"); hB:SetPoint("BOTTOMRIGHT"); hB:SetHeight(4)
+local hM = Piece(thumb, "ARTWORK", ART.thumbMid, 0.85, 0.55, 0.25, 0.95); hM:SetPoint("TOPLEFT", hT, "BOTTOMLEFT"); hM:SetPoint("BOTTOMRIGHT", hB, "TOPRIGHT")
+local function ThumbTint(r, g, b) hT:SetVertexColor(r, g, b); hM:SetVertexColor(r, g, b); hB:SetVertexColor(r, g, b) end
+thumb:SetScript("OnEnter", function() ThumbTint(1.2, 1.2, 1.2) end)
+thumb:SetScript("OnLeave", function() if not thumb.drag then ThumbTint(1, 1, 1) end end)
 local function Poke() barHold = 1.5; bar:SetAlpha(1) end
 thumb:RegisterForDrag("LeftButton")
 thumb:SetScript("OnDragStart", function()
   local _, cy = GetCursorPosition()
   thumb.drag = { y = cy / thumb:GetEffectiveScale(), off = scrollOff }
 end)
-thumb:SetScript("OnDragStop", function() thumb.drag = nil; thumb.tex:SetColorTexture(1, 0.82, 0, 0.75) end)
+thumb:SetScript("OnDragStop", function() thumb.drag = nil; ThumbTint(1, 1, 1) end)
 bar:SetScript("OnUpdate", function(_, el)
   if thumb.drag and f.maxOff and f.maxOff > 0 then
     local _, cy = GetCursorPosition()
     cy = cy / thumb:GetEffectiveScale()
-    local free = bar:GetHeight() - thumb:GetHeight()
+    local free = track:GetHeight() - thumb:GetHeight()
     if free > 0 then
       local new = thumb.drag.off + (thumb.drag.y - cy) / free * f.maxOff
       new = math.floor(math.max(0, math.min(f.maxOff, new)) + 0.5)
@@ -540,12 +604,13 @@ QuestTimeEnd = function(qid, idx)
   return idx and timerByIndex[idx] or nil
 end
 
-local function MyQuests()
+local function MyQuests(all)
   ReadTimers()
   local list = {}
   local logFlag
+  local curHeader
   local function add(qid, title, level, complete, idx)
-    if not qid or qid == 0 or not Watched(qid, idx) then return end
+    if not qid or qid == 0 or (not all and not Watched(qid, idx)) then return end
     local objs = MyObjectives(qid, idx)
     if #objs == 0 then
       complete = (complete == 1 or complete == true) and logFlag
@@ -555,11 +620,13 @@ local function MyQuests()
       complete = all or (logFlag and true or false)
     end
     list[#list + 1] = { id = qid, title = title or ("Quest " .. qid), level = level or 0, complete = complete and true or false,
-      objs = objs, desc = (#objs == 0 and not complete) and ShortText(idx) or nil, tag = Tag(qid), timeEnd = QuestTimeEnd(qid, idx) }
+      objs = objs, desc = (#objs == 0 and not complete) and ShortText(idx) or nil, tag = Tag(qid), timeEnd = QuestTimeEnd(qid, idx),
+      zone = curHeader }
   end
   if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
     for i = 1, (C_QuestLog.GetNumQuestLogEntries() or 0) do
       local info = C_QuestLog.GetInfo(i)
+      if info and info.isHeader then curHeader = info.title end
       if info and not info.isHeader and info.questID then
         logFlag = (info.isComplete == 1 or info.isComplete == true)
         add(info.questID, info.title, info.level, logFlag, i)
@@ -568,6 +635,7 @@ local function MyQuests()
   elseif GetNumQuestLogEntries and GetQuestLogTitle then
     for i = 1, (GetNumQuestLogEntries() or 0) do
       local t, lvl, _, isHeader, _, isComplete, _, qid = GetQuestLogTitle(i)
+      if isHeader then curHeader = t end
       logFlag = (isComplete == 1 or isComplete == true)
       if t and not isHeader then add(qid, t, lvl, logFlag, i) end
     end
@@ -817,7 +885,15 @@ local function GetLine()
         GameTooltip:Show()
       elseif d and d.q then
         b.fs:SetTextColor(1, 1, 1)
-        if d.who then API.QuestTooltip(b, d.q, d.who, "Click to track/untrack - right-click to read it - Ctrl-click for the map")
+        if d.who then
+          API.QuestTooltip(b, d.q, d.who, "Click to track/untrack - right-click to read it - Ctrl-click for the map")
+          local mine = API.MyQuest(d.q.id)
+          if mine then
+            local prog = {}
+            for _, o in ipairs(mine.objs or {}) do if o.need and o.need > 0 then prog[#prog + 1] = (o.have or 0) .. "/" .. o.need end end
+            GameTooltip:AddLine("You have this" .. (mine.complete and " - done" or (#prog > 0 and (" - your progress " .. table.concat(prog, " ")) or "")), 1, 0.82, 0)
+            GameTooltip:Show()
+          end
         else
           GameTooltip:SetOwner(b, "ANCHOR_LEFT")
           GameTooltip:AddLine(string.format("[%d] %s", d.q.level or 0, d.q.title), 1, 0.82, 0)
@@ -898,7 +974,7 @@ local function Line(font, text, indent, r, g, b, data, icon, pinned, flashEnd, p
     l.icon:Show()
   else l.icon:Hide() end
   l:ClearAllPoints()
-  l:SetPoint("TOPLEFT", f, "TOPLEFT", indent, y + scrollOff); l:SetPoint("RIGHT", f, "RIGHT", -10, 0)
+  l:SetPoint("TOPLEFT", f, "TOPLEFT", indent, y + scrollOff); l:SetPoint("RIGHT", f, "RIGHT", -16, 0)
   -- slide from the old spot when the list was reordered by new progress
   l.baseX, l.baseY, l.slideStart = indent, y + scrollOff, nil
   if key then
@@ -911,7 +987,7 @@ local function Line(font, text, indent, r, g, b, data, icon, pinned, flashEnd, p
   local h = math.max(icon and 16 or 12, l.fs:GetStringHeight() or 12)
   l:SetHeight(h); l:EnableMouse(data ~= nil)
   -- only the text itself catches clicks; the empty rest of the row clicks through to the world
-  local rowW = WIDTH - indent - 10
+  local rowW = WIDTH - indent - 16
   local used = (icon and 20 or 0) + math.min(l.fs:GetStringWidth() or rowW, rowW - (icon and 20 or 0))
   l:SetHitRectInsets(0, math.max(0, rowW - used), 0, 0)
   -- scrolled list: only lines fully inside the visible area (below the header) are shown
@@ -1043,6 +1119,25 @@ local function TopFirst(owner, list)
   return list
 end
 
+-- person icon for quests shared with party members (style C)
+local personIcon
+-- gold = you have it too (Party Quests); default teal = shared with friends (your quests)
+local personCache = {}
+PersonIcon = function(gold)
+  local key = gold and "g" or "t"
+  if personCache[key] then return personCache[key] end
+  local r, g, b = 93, 202, 165
+  if gold then r, g, b = 255, 210, 0 end
+  for _, a in ipairs({ "groupfinder-icon-friend", "socialqueuing-icon-group", "UI-ChatIcon-Friend" }) do
+    if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(a) then
+      personCache[key] = gold and ("|A:" .. a .. ":13:13:0:0:" .. r .. ":" .. g .. ":" .. b .. "|a") or ("|A:" .. a .. ":13:13|a")
+      return personCache[key]
+    end
+  end
+  personCache[key] = ("|TInterface\\FriendsFrame\\UI-Toast-FriendOnlineIcon:13:13:0:0:32:32:4:28:4:28:%d:%d:%d|t"):format(r, g, b)
+  return personCache[key]
+end
+
 local function QuestBlock(q, who, extra)
   local r, g, b = LevelColor(q.level)
   local lvl = tostring(q.level or 0) .. ((q.tag == ELITE or q.tag == "Elite") and "+" or "")
@@ -1121,7 +1216,19 @@ function QuestMatesTracker_Refresh()
   if not db.utMin and not db.utSecMin then
     if tab == "mine" then
       anyTimer = false
-      local qs = MyQuests()
+      -- zone mode: every quest of the zone you're in (tracked or not), nothing from other zones;
+      -- quests with a running timer always stay; a zone with no quests falls back to your tracked list
+      local qs
+      if db.utZoneFirst ~= false then
+        local here = GetRealZoneText and GetRealZoneText() or ""
+        qs = {}
+        for _, q in ipairs(MyQuests(true)) do
+          if q.zone == here or (q.timeEnd and not q.complete) then qs[#qs + 1] = q end
+        end
+        if #qs == 0 then qs = MyQuests() end
+      else
+        qs = MyQuests()
+      end
       NoteProgress("me", qs); TopFirst("me", qs)
       -- running timers always on top
       local timed, rest = {}, {}
@@ -1132,10 +1239,17 @@ function QuestMatesTracker_Refresh()
         qs = timed
       end
       anyTimer = #timed > 0
+      local otherAt
       if #qs == 0 then Line("GameFontHighlightSmall", "No tracked quests", 4, 0.6, 0.6, 0.6) end
       for i, q in ipairs(qs) do
+        if i == otherAt then
+          y = y - 2
+          Line("GameFontDisableSmall", "Other zones", 4, 0.55, 0.55, 0.55, nil, nil, nil, nil, nil, "zonesplit")
+          y = y - 2
+        end
         local shared = inParty and #API.FriendsOnQuest(q.id) or 0
-        local extra = shared > 0 and string.format(" |cff5dcaa5shared %d|r", shared) or nil
+        -- shared with party: a small person icon (+ count when more than one); hover shows who and their progress
+        local extra = shared > 0 and (" " .. PersonIcon() .. (shared > 1 and ("|cff5dcaa5" .. shared .. "|r") or "")) or nil
         if not QuestBlock(q, nil, extra) then
           break
         end
@@ -1143,7 +1257,13 @@ function QuestMatesTracker_Refresh()
     else
       for _, who in ipairs(friends) do
         local fq = API.FriendQuests(who)
-        NoteProgress(who, fq); TopFirst(who, fq)
+        NoteProgress(who, fq)
+        -- quests you also have first (ones you can do together), order otherwise kept
+        local both, rest = {}, {}
+        for _, q in ipairs(fq) do if API.MyQuest(q.id) then both[#both + 1] = q else rest[#rest + 1] = q end end
+        for _, q in ipairs(rest) do both[#both + 1] = q end
+        fq = both
+        TopFirst(who, fq)
         local c = API.Color(who)
         local count = #fq
         y = y - 2
@@ -1152,7 +1272,7 @@ function QuestMatesTracker_Refresh()
         if not collapsedFriend[who] then
           if count == 0 then Line("GameFontHighlightSmall", "No quests", 24, 0.6, 0.6, 0.6) end
           for _, q in ipairs(fq) do
-            local extra = API.MyQuest(q.id) and " |cff5dcaa5you have this|r" or nil
+            local extra = API.MyQuest(q.id) and (" " .. PersonIcon(true)) or nil
             local view = { id = q.id, title = q.title, level = q.level, complete = q.complete, objs = q.objs }
             if not QuestBlock(view, who, extra) then break end
           end
@@ -1171,12 +1291,13 @@ function QuestMatesTracker_Refresh()
   local shownH = math.min(total, viewH)
   if maxOff > 0 and not db.utMin then
     bar:ClearAllPoints()
-    bar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -HEADH)
+    bar:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -HEADH)
     bar:SetHeight(shownH)
-    local th = math.max(20, shownH * shownH / total)
+    local trackH = math.max(10, shownH - 10 - 3 - 10 - 2 - 14 - 3)  -- up arrow, gaps, down arrow, jump-to-end
+    local th = math.max(16, trackH * shownH / total)
     thumb:SetHeight(th)
     thumb:ClearAllPoints()
-    thumb:SetPoint("TOP", bar, "TOP", 0, -(shownH - th) * scrollOff / maxOff)
+    thumb:SetPoint("TOP", track, "TOP", 0, -(trackH - th) * scrollOff / maxOff)
     bar:Show()
   else
     bar:Hide()
@@ -1325,6 +1446,8 @@ end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
 ev:RegisterEvent("QUEST_LOG_UPDATE")
+ev:RegisterEvent("ZONE_CHANGED_NEW_AREA") -- zone quests on top follow you around
+ev:RegisterEvent("ZONE_CHANGED")
 ev:RegisterEvent("QUEST_WATCH_LIST_CHANGED")
 ev:RegisterEvent("QUEST_WATCH_UPDATE")
 ev:RegisterEvent("SUPER_TRACKING_CHANGED")
@@ -1461,6 +1584,8 @@ EM.Attach(f, "Objective Forever", {
   panel = function(p, y)
     y = EM.Slider(p, y, "Size", 0.5, 2, 0.05, function() return db.utScale or 1 end,
       function(v) db.utScale = v; QuestMatesTracker_Refresh() end)
+    y = EM.Check(p, y - 4, "Only the current zone's quests", function() return db.utZoneFirst ~= false end,
+      function(v) db.utZoneFirst = v; QuestMatesTracker_Refresh() end)
     y = EM.Button(p, y - 4, "Reset position", function()
       db.utPosL = db.utPosL or {}; db.utPosL[EM.Layout()] = false; Place()
     end)
